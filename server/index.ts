@@ -12,6 +12,7 @@ import {
   SUBSCRIBE_PAGE_DESCRIPTION,
   SUBSCRIBE_PAGE_TITLE,
 } from "../shared/subscribePage.js";
+import { httpsRedirect } from "./httpsRedirect.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,6 +20,10 @@ const __dirname = path.dirname(__filename);
 async function startServer() {
   const app = express();
   const server = createServer(app);
+
+  // Before the raw-body webhook and every other route. HTTPS from Render
+  // arrives as http on this port with X-Forwarded-Proto: https.
+  app.use(httpsRedirect);
 
   // Stripe signs the raw body. This route must run before express.json().
   app.post(
