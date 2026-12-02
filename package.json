@@ -12,7 +12,8 @@
     "format": "prettier --write .",
     "blog:auto": "node scripts/ems-blog-automation.mjs",
     "test:webhooks": "tsx scripts/test-stripe-webhook.ts",
-    "test:blog": "tsx scripts/test-blog-publish.ts"
+    "test:blog": "tsx scripts/test-blog-publish.ts",
+    "test:https": "tsx scripts/test-https-redirect.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
