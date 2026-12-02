@@ -1,7 +1,23 @@
 import { useState, useEffect } from 'react';
-import { CheckCircle, Zap, Users, TrendingUp, Heart, Loader2 } from 'lucide-react';
+import { CheckCircle, Zap, Users, TrendingUp, Loader2 } from 'lucide-react';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
+import {
+  HOLIDAY_LAUNCH_BANNER,
+  HOLIDAY_LAUNCH_BLURB,
+  holidayLaunchActive,
+} from '@shared/holidayLaunch';
+
+function membershipUtm() {
+  const utm: Record<string, string> = {};
+  const params = new URLSearchParams(window.location.search);
+  params.forEach((value, key) => {
+    if (/^utm_[a-z0-9_]+$/i.test(key) && value.trim()) {
+      utm[key] = value;
+    }
+  });
+  return utm;
+}
 
 export default function Members() {
   const [formData, setFormData] = useState({
@@ -34,7 +50,7 @@ export default function Members() {
       const response = await fetch('/api/stripe/create-member-checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tier: tierKey })
+        body: JSON.stringify({ tier: tierKey, utm: membershipUtm() })
       });
 
       const data = await response.json();
@@ -78,6 +94,8 @@ export default function Members() {
     }
   };
 
+  const offerLive = holidayLaunchActive();
+
   const memberTiers = [
     { 
       key: 'monthly',
@@ -105,6 +123,14 @@ export default function Members() {
       <Header />
 
       <main className="flex-1">
+        {offerLive && (
+          <div className="bg-primary text-primary-foreground py-3">
+            <div className="container">
+              <p className="font-semibold text-center text-balance">{HOLIDAY_LAUNCH_BANNER}</p>
+            </div>
+          </div>
+        )}
+
         {/* Success/Cancel Messages */}
         {checkoutSuccess && (
           <div className="bg-green-50 border-b border-green-200 py-4">
@@ -194,6 +220,11 @@ export default function Members() {
         <section className="section-padding">
           <div className="container">
             <h2 className="text-3xl md:text-4xl font-bold text-primary mb-12 text-center">Support Our Mission</h2>
+            {offerLive && (
+              <p className="text-lg text-foreground/80 mb-8 text-center max-w-3xl mx-auto">
+                {HOLIDAY_LAUNCH_BLURB}
+              </p>
+            )}
             <p className="text-lg text-foreground/80 mb-8 text-center max-w-3xl mx-auto">
               Your membership directly supports our research initiatives, events, and educational programs. Every contribution helps advance the electric motor industry.
             </p>

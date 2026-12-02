@@ -2,6 +2,11 @@ import fs from 'fs';
 import { Router, Request, Response } from 'express';
 import Stripe from 'stripe';
 import { sendNotificationEmail, subscribeToMailchimp } from './forms.js';
+import {
+  HOLIDAY_LAUNCH_PROMO,
+  HOLIDAY_LAUNCH_TRIAL_END,
+  holidayLaunchActive,
+} from '../../shared/holidayLaunch.js';
 
 const router = Router();
 
@@ -228,6 +233,77 @@ function paymentsUnavailable(res: Response) {
   return res.status(503).json({ error: 'Payments are not configured' });
 }
 
+const UTM_KEY = /^utm_[a-z0-9_]{1,34}$/i;
+
+/** Keep only short utm_* strings. Stripe metadata values are capped at 500 characters. */
+export function checkoutUtmMetadata(input: unknown): Record<string, string> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const metadata: Record<string, string> = {};
+  for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+    if (Object.keys(metadata).length >= 8) break;
+    if (!UTM_KEY.test(key) || typeof value !== 'string') continue;
+    const trimmed = value.trim().slice(0, 500);
+    if (!trimmed) continue;
+    metadata[key.toLowerCase()] = trimmed;
+  }
+  return metadata;
+}
+
+export function memberCheckoutSessionParams(input: {
+  tier: string;
+  priceId: string;
+  name: string;
+  amount: number;
+  interval: string;
+  successUrl: string;
+  cancelUrl: string;
+  now?: Date;
+  utm?: unknown;
+}): Stripe.Checkout.SessionCreateParams {
+  const now = input.now ?? new Date();
+  const offer = holidayLaunchActive(now.getTime());
+  const metadata: Record<string, string> = {
+    type: 'member',
+    tier: input.tier,
+    tierName: input.name,
+    amount: String(input.amount),
+    interval: input.interval,
+    memberType: 'member',
+  };
+  if (offer) {
+    Object.assign(metadata, checkoutUtmMetadata(input.utm));
+    metadata.promo = HOLIDAY_LAUNCH_PROMO;
+  }
+
+  // payment_method_types only chooses which methods are eligible when Checkout
+  // collects one. It does not force a card. Collection is controlled by
+  // payment_method_collection, which is if_required during the holiday trial
+  // so a $0 due session shows no card field.
+  const params: Stripe.Checkout.SessionCreateParams = {
+    mode: 'subscription',
+    payment_method_types: ['card'],
+    line_items: [{ price: input.priceId, quantity: 1 }],
+    custom_fields: checkoutFields(),
+    success_url: input.successUrl,
+    cancel_url: input.cancelUrl,
+    metadata,
+    subscription_data: { metadata },
+  };
+
+  if (offer) {
+    params.payment_method_collection = 'if_required';
+    params.subscription_data = {
+      metadata,
+      trial_end: HOLIDAY_LAUNCH_TRIAL_END,
+      trial_settings: {
+        end_behavior: { missing_payment_method: 'cancel' },
+      },
+    };
+  }
+
+  return params;
+}
+
 router.post('/create-checkout-session', async (req: Request, res: Response) => {
   try {
     const stripe = getStripe();
@@ -294,7 +370,7 @@ router.post('/create-member-checkout', async (req: Request, res: Response) => {
     const stripe = getStripe();
     if (!stripe) return paymentsUnavailable(res);
 
-    const { tier, successUrl, cancelUrl } = req.body;
+    const { tier, successUrl, cancelUrl, utm } = req.body ?? {};
     if (!tier || !MEMBER_TIERS[tier]) {
       return res.status(400).json({
         error: 'Invalid member tier',
@@ -311,25 +387,18 @@ router.post('/create-member-checkout', async (req: Request, res: Response) => {
       });
     }
 
-    const metadata: Record<string, string> = {
-      type: 'member',
-      tier,
-      tierName: tierConfig.name,
-      amount: String(tierConfig.amount),
-      interval: tierConfig.interval,
-      memberType: 'member',
-    };
-
-    const session = await stripe.checkout.sessions.create({
-      mode: 'subscription',
-      payment_method_types: ['card'],
-      line_items: [{ price: tierConfig.priceId, quantity: 1 }],
-      custom_fields: checkoutFields(),
-      success_url: successUrl || originUrl(req, '/members?success=true'),
-      cancel_url: cancelUrl || originUrl(req, '/members?canceled=true'),
-      metadata,
-      subscription_data: { metadata },
-    });
+    const session = await stripe.checkout.sessions.create(
+      memberCheckoutSessionParams({
+        tier,
+        priceId: tierConfig.priceId,
+        name: tierConfig.name,
+        amount: tierConfig.amount,
+        interval: tierConfig.interval,
+        successUrl: successUrl || originUrl(req, '/members?success=true'),
+        cancelUrl: cancelUrl || originUrl(req, '/members?canceled=true'),
+        utm,
+      })
+    );
 
     console.log(`[STRIPE] Member checkout session created for ${tierConfig.name}:`, session.id);
     res.json({ url: session.url, sessionId: session.id });
@@ -406,9 +475,27 @@ async function writeStripeRecord(ids: { subscriptionId: string; customerId: stri
   }
 }
 
+function promoBillingNote(metadata: Stripe.Metadata | null | undefined) {
+  const promo = meta(metadata, 'promo');
+  if (!promo) return '';
+  return `Promo: ${promo}
+Billing: free through June 30, 2027. No card collected at signup. On July 1, 2027 the tier price starts if a payment method is on file; otherwise the subscription cancels with no charge.`;
+}
+
 async function notifyCheckout(session: Stripe.Checkout.Session) {
   if (session.mode && session.mode !== 'subscription') {
     console.log('[STRIPE] Ignoring non-subscription checkout', session.id);
+    return;
+  }
+
+  // Card checkout completes as paid. A card-less trial completes as
+  // no_payment_required and still records the member. Unpaid sessions wait.
+  if (
+    session.payment_status &&
+    session.payment_status !== 'paid' &&
+    session.payment_status !== 'no_payment_required'
+  ) {
+    console.log('[STRIPE] Checkout not ready to record', session.id, session.payment_status);
     return;
   }
 
@@ -452,6 +539,7 @@ async function notifyCheckout(session: Stripe.Checkout.Session) {
   const commitmentLine = type === 'sponsor'
     ? `Commitment end: ${commitmentEnd || 'not recorded'}`
     : 'Commitment end: not a 12-month sponsor term';
+  const billingNote = promoBillingNote(session.metadata);
 
   await safeOutbound('notification email', () =>
     notice.sendNotificationEmail(
@@ -466,7 +554,7 @@ Tier: ${tierName || tier || 'Not provided'}
 Amount: ${money(amount)}
 Interval: ${intervalLabel(interval)}
 ${commitmentLine}
-Session: ${session.id}
+${billingNote ? `${billingNote}\n` : ''}Session: ${session.id}
 Subscription: ${idOf(session.subscription) || 'Not provided'}
 
 ---
@@ -524,6 +612,7 @@ async function notifySubscriptionChange(kind: 'updated' | 'deleted', subscriptio
   const name = meta(subscription.metadata, 'contact_name');
   const commitmentEnd = meta(subscription.metadata, 'commitment_end');
   const customerId = idOf(subscription.customer);
+  const billingNote = promoBillingNote(subscription.metadata);
 
   await safeOutbound('subscription notice', () =>
     notice.sendNotificationEmail(
@@ -536,7 +625,7 @@ Tier: ${tierName || 'Not on the subscription'}
 Status: ${subscription.status}
 Cancel at period end: ${subscription.cancel_at_period_end ? 'yes' : 'no'}
 Commitment end: ${commitmentEnd || 'not recorded'}
-Customer: ${customerId || 'Not provided'}
+${billingNote ? `${billingNote}\n` : ''}Customer: ${customerId || 'Not provided'}
 Subscription: ${subscription.id}
 
 ---
