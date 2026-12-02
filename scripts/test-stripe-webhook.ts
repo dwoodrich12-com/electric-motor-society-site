@@ -3,9 +3,17 @@
  * Run: pnpm test:webhooks
  */
 import express from 'express';
+import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
 import Stripe from 'stripe';
+import {
+  HOLIDAY_LAUNCH_BANNER,
+  HOLIDAY_LAUNCH_BLURB,
+  HOLIDAY_LAUNCH_PROMO,
+  HOLIDAY_LAUNCH_TRIAL_END,
+  holidayLaunchActive,
+} from '../shared/holidayLaunch.ts';
 
 process.env.STRIPE_EVENT_LOG_PATH = '/tmp/ems-webhook-test-events.json';
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_local_only';
@@ -24,6 +32,7 @@ const {
   setOutboundNoticeForTests,
   setStripeWriterForTests,
   resetStripeEventLogForTests,
+  memberCheckoutSessionParams,
 } = stripeModule;
 
 type MailArgs = [string, string, string, string[], Record<string, string> | undefined];
@@ -325,6 +334,157 @@ process.env.ADMIN_TOKEN = 'local-admin-token';
 check('logs with the wrong token return 401', (await getLogs({ Authorization: 'Bearer nope' })).status === 401);
 check('logs with the bearer token return 200', (await getLogs({ Authorization: 'Bearer local-admin-token' })).status === 200);
 check('logs with X-Admin-Token return 200', (await getLogs({ 'X-Admin-Token': 'local-admin-token' })).status === 200);
+
+check(
+  'trial end is 2027-07-01T05:00:00Z',
+  new Date(HOLIDAY_LAUNCH_TRIAL_END * 1000).toISOString() === '2027-07-01T05:00:00.000Z'
+);
+check('offer is active one second before the deadline', holidayLaunchActive(Date.parse('2027-01-01T05:58:59.000Z')));
+check('offer is off at the deadline', !holidayLaunchActive(Date.parse('2027-01-01T05:59:00.000Z')));
+check(
+  'banner copy is verbatim',
+  HOLIDAY_LAUNCH_BANNER === 'Holiday launch: join by December 31 and your first six months are free. No card required.'
+);
+check(
+  'blurb copy is verbatim',
+  HOLIDAY_LAUNCH_BLURB === "Join the Electric Motor Society by December 31, 2026, 11:59 PM CT and your membership is free through June 30, 2027. No card required. Before July 1 we'll email you a link to add a card and continue at your tier's regular price. If you don't, your membership simply ends and you owe nothing."
+);
+const membersPage = fs.readFileSync(new URL('../client/src/pages/Members.tsx', import.meta.url), 'utf8');
+check('members page renders the holiday copy', membersPage.includes('HOLIDAY_LAUNCH_BANNER') && membersPage.includes('HOLIDAY_LAUNCH_BLURB') && membersPage.includes('membershipUtm'));
+
+const during = memberCheckoutSessionParams({
+  tier: 'quarterly',
+  priceId: 'price_quarterly_existing',
+  name: 'Silver Member (Quarterly)',
+  amount: 100,
+  interval: 'quarter',
+  successUrl: 'https://electricmotorsociety.com/members?success=true',
+  cancelUrl: 'https://electricmotorsociety.com/members?canceled=true',
+  now: new Date('2026-12-02T12:00:00Z'),
+  utm: {
+    utm_source: 'newsletter',
+    utm_campaign: ' holiday ',
+    promo: 'hijack',
+    not_utm: 'nope',
+    utm_empty: '   ',
+    utm_medium: 12,
+  },
+});
+const duringMeta = during.metadata || {};
+const duringSub = during.subscription_data;
+check('holiday checkout keeps the existing price', during.line_items?.[0]?.price === 'price_quarterly_existing');
+check('holiday checkout still lists card as an eligible method', JSON.stringify(during.payment_method_types) === JSON.stringify(['card']));
+check('holiday checkout does not require a card when nothing is due', during.payment_method_collection === 'if_required');
+check('holiday trial ends at the shared timestamp', duringSub?.trial_end === HOLIDAY_LAUNCH_TRIAL_END);
+check(
+  'missing card at trial end cancels',
+  duringSub?.trial_settings?.end_behavior?.missing_payment_method === 'cancel'
+);
+check('holiday metadata includes promo and utm on the session', duringMeta.promo === HOLIDAY_LAUNCH_PROMO && duringMeta.utm_source === 'newsletter' && duringMeta.utm_campaign === 'holiday');
+check('holiday metadata rejects non-utm keys', duringMeta.promo !== 'hijack' && !('not_utm' in duringMeta) && !('utm_empty' in duringMeta) && !('utm_medium' in duringMeta));
+check(
+  'subscription metadata matches the session',
+  duringSub?.metadata?.promo === HOLIDAY_LAUNCH_PROMO && duringSub?.metadata?.utm_source === 'newsletter' && duringSub?.metadata?.tier === 'quarterly'
+);
+
+const after = memberCheckoutSessionParams({
+  tier: 'yearly',
+  priceId: 'price_yearly_existing',
+  name: 'Elite Member (Yearly)',
+  amount: 500,
+  interval: 'year',
+  successUrl: 'https://electricmotorsociety.com/members?success=true',
+  cancelUrl: 'https://electricmotorsociety.com/members?canceled=true',
+  now: new Date('2027-01-01T05:59:00.000Z'),
+  utm: { utm_source: 'newsletter' },
+});
+check('paid flow has no trial and no promo', after.payment_method_collection == null && after.subscription_data?.trial_end == null && after.metadata?.promo == null && after.metadata?.utm_source == null);
+check('paid flow still lists card', JSON.stringify(after.payment_method_types) === JSON.stringify(['card']));
+
+const mailBeforeTrial = calls.mail.length;
+const trialSignup = await postEvent(checkoutEvent('evt_trial', {
+  type: 'member',
+  tier: 'monthly',
+  tierName: 'Monthly Member',
+  amount: '25',
+  interval: 'month',
+  promo: HOLIDAY_LAUNCH_PROMO,
+  utm_source: 'newsletter',
+}, { payment_status: 'no_payment_required' }));
+check('card-less trial checkout returns 200', trialSignup.status === 200 && trialSignup.json.received === true);
+check('card-less trial still records the member', calls.mail.length === mailBeforeTrial + 1 && calls.mail.some((call) => call[0] === 'ada@example.com' && call[3].includes('ems-member')));
+check('card-less trial email records the promo and no card', calls.email.some(([subject, body]) =>
+  subject.includes('Monthly Member') && body.includes(HOLIDAY_LAUNCH_PROMO) && body.includes('No card collected at signup') && body.includes('newsletter') === false
+));
+check('card-less trial metadata is written', calls.subs.some((item) => item.id === 'sub_evt_trial' && item.metadata.promo === HOLIDAY_LAUNCH_PROMO && item.metadata.utm_source === 'newsletter'));
+
+const mailBeforeUnpaid = calls.mail.length;
+const unpaid = await postEvent(checkoutEvent('evt_unpaid', {
+  type: 'member',
+  tier: 'monthly',
+  tierName: 'Monthly Member',
+  amount: '25',
+  interval: 'month',
+}, { payment_status: 'unpaid' }));
+check('unpaid checkout is acknowledged and not recorded', unpaid.status === 200 && calls.mail.length === mailBeforeUnpaid);
+
+const lapsed = await postEvent({
+  id: 'evt_trial_lapsed',
+  object: 'event',
+  type: 'customer.subscription.deleted',
+  data: {
+    object: {
+      id: 'sub_trial_lapsed',
+      object: 'subscription',
+      status: 'canceled',
+      cancel_at_period_end: false,
+      default_payment_method: null,
+      customer: 'cus_trial_lapsed',
+      metadata: {
+        type: 'member',
+        tier: 'monthly',
+        tierName: 'Monthly Member',
+        promo: HOLIDAY_LAUNCH_PROMO,
+        contact_name: 'Ada Lovelace',
+        company: 'Analytical Engines',
+      },
+    },
+  },
+});
+check('trial lapse deletion returns 200', lapsed.status === 200);
+check('trial lapse email names the member and the promo', calls.email.some(([subject, body]) =>
+  subject.includes('canceled') && subject.includes('Monthly Member') && body.includes('Ada Lovelace') && body.includes(HOLIDAY_LAUNCH_PROMO) && body.includes('cancels with no charge')
+));
+
+const trialEnded = await postEvent({
+  id: 'evt_trial_status',
+  object: 'event',
+  type: 'customer.subscription.updated',
+  data: {
+    object: {
+      id: 'sub_trial_status',
+      object: 'subscription',
+      status: 'canceled',
+      cancel_at_period_end: false,
+      default_payment_method: null,
+      customer: 'cus_trial_status',
+      metadata: { tier: 'yearly', tierName: 'Elite Member (Yearly)', promo: HOLIDAY_LAUNCH_PROMO },
+    },
+    previous_attributes: { status: 'trialing' },
+  },
+});
+check('trial status change to canceled returns 200', trialEnded.status === 200 && calls.email.some(([subject]) => subject.includes('canceled') && subject.includes('Elite Member')));
+
+process.env.STRIPE_SECRET_KEY = 'sk_test_local_not_used';
+const badMember = await post('/api/stripe/create-member-checkout', JSON.stringify({ tier: 'lifetime' }), {
+  'Content-Type': 'application/json',
+});
+check('unknown member tier is rejected', badMember.status === 400, JSON.stringify(badMember.json));
+const missingMemberPrice = await post('/api/stripe/create-member-checkout', JSON.stringify({ tier: 'monthly', utm: { utm_source: 'newsletter' } }), {
+  'Content-Type': 'application/json',
+});
+check('member checkout without a price id returns 500 and does not call Stripe', missingMemberPrice.status === 500 && missingMemberPrice.json.tier === 'monthly', JSON.stringify(missingMemberPrice.json));
+delete process.env.STRIPE_SECRET_KEY;
 
 server.close();
 if (failures.length) {
