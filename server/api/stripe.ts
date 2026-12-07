@@ -270,8 +270,9 @@ export function memberCheckoutSessionParams(input: {
     interval: input.interval,
     memberType: 'member',
   };
+  // UTMs are attribution, not part of the offer, so they are kept whether or not it is live.
+  Object.assign(metadata, checkoutUtmMetadata(input.utm));
   if (offer) {
-    Object.assign(metadata, checkoutUtmMetadata(input.utm));
     metadata.promo = HOLIDAY_LAUNCH_PROMO;
   }
 
