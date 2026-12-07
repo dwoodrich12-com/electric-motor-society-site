@@ -339,15 +339,16 @@ check(
   'trial end is 2027-07-01T05:00:00Z',
   new Date(HOLIDAY_LAUNCH_TRIAL_END * 1000).toISOString() === '2027-07-01T05:00:00.000Z'
 );
-check('offer is active one second before the deadline', holidayLaunchActive(Date.parse('2027-01-01T05:58:59.000Z')));
-check('offer is off at the deadline', !holidayLaunchActive(Date.parse('2027-01-01T05:59:00.000Z')));
+check('offer is active one second before the deadline', holidayLaunchActive(Date.parse('2027-03-01T05:58:59.000Z')));
+check('offer is off at the deadline', !holidayLaunchActive(Date.parse('2027-03-01T05:59:00.000Z')));
+check('offer is still active on Jan 15, 2027', holidayLaunchActive(Date.parse('2027-01-15T18:00:00.000Z')));
 check(
   'banner copy is verbatim',
-  HOLIDAY_LAUNCH_BANNER === 'Holiday launch: join by December 31 and your first six months are free. No card required.'
+  HOLIDAY_LAUNCH_BANNER === 'Join by February 28, 2027 and your membership is free through June 30, 2027. No credit card needed.'
 );
 check(
   'blurb copy is verbatim',
-  HOLIDAY_LAUNCH_BLURB === "Join the Electric Motor Society by December 31, 2026, 11:59 PM CT and your membership is free through June 30, 2027. No card required. Before July 1 we'll email you a link to add a card and continue at your tier's regular price. If you don't, your membership simply ends and you owe nothing."
+  HOLIDAY_LAUNCH_BLURB === "Join the Electric Motor Society by February 28, 2027, 11:59 PM CT and your membership is free through June 30, 2027. No card required. Before July 1 we'll email you a link to add a card and continue at your tier's regular price. If you don't, your membership simply ends and you owe nothing."
 );
 const membersPage = fs.readFileSync(new URL('../client/src/pages/Members.tsx', import.meta.url), 'utf8');
 check('members page renders the holiday copy', membersPage.includes('HOLIDAY_LAUNCH_BANNER') && membersPage.includes('HOLIDAY_LAUNCH_BLURB') && membersPage.includes('membershipUtm'));
@@ -395,10 +396,10 @@ const after = memberCheckoutSessionParams({
   interval: 'year',
   successUrl: 'https://electricmotorsociety.com/members?success=true',
   cancelUrl: 'https://electricmotorsociety.com/members?canceled=true',
-  now: new Date('2027-01-01T05:59:00.000Z'),
+  now: new Date('2027-03-01T05:59:00.000Z'),
   utm: { utm_source: 'newsletter' },
 });
-check('paid flow has no trial and no promo', after.payment_method_collection == null && after.subscription_data?.trial_end == null && after.metadata?.promo == null && after.metadata?.utm_source == null);
+check('paid flow has no trial and no promo but keeps utm', after.payment_method_collection == null && after.subscription_data?.trial_end == null && after.metadata?.promo == null && after.metadata?.utm_source === 'newsletter');
 check('paid flow still lists card', JSON.stringify(after.payment_method_types) === JSON.stringify(['card']));
 
 const mailBeforeTrial = calls.mail.length;
