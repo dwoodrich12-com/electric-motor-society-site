@@ -90,6 +90,7 @@ electric-motor-society/
 | `/join` | Join page with member/sponsor split |
 | `/blog` | Blog post listing |
 | `/blog/[slug]` | Individual blog post |
+| `/magnet-free-tradeoff-sheet` | Email-gated one-page PDF comparing magnet-free machines |
 
 ## Forms & API Routes
 
@@ -100,6 +101,7 @@ All forms submit to server-side API routes:
 - `POST /api/forms/university-interest` - University interest form
 - `POST /api/forms/motor-quote` - Motor quote request with file upload
 - `POST /api/forms/rare-earth-checklist` - Checklist signup
+- `POST /api/forms/magnet-free-tradeoff-sheet` - Magnet-free trade-off sheet signup. Same sinks as the checklist. The PDF is a static file, not an email attachment
 - `GET /api/forms/logs` - Form log review. Requires `ADMIN_TOKEN` (Bearer or `X-Admin-Token`). Returns 404 when the token is unset and 401 when it does not match
 
 ### Form Submission Flow

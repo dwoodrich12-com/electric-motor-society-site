@@ -462,6 +462,68 @@ https://electricmotorsociety.com/rare-earth-checklist`
   res.json({ success: true, message: 'Checklist signup received' });
 });
 
+// Magnet-Free Motor Trade-Off Sheet signup.
+// Same sinks as /rare-earth-checklist. No new vendor is added.
+//
+// Where a signup goes:
+// 1. JSON append at FORM_LOGS_PATH (default /tmp/ems-form-logs.json).
+//    On Render this disk is ephemeral, so the file is a local backup only.
+// 2. Mailchimp, tag "magnet-free-tradeoff-sheet", when MAILCHIMP_API_KEY and
+//    MAILCHIMP_LIST_ID are set. COMPANY is sent as a merge field. Role is not
+//    a Mailchimp field.
+// 3. A notification email via AgentMail when AGENTMAIL_API_KEY is set,
+//    from AGENTMAIL_FROM (default herman1@agentmail.to) to NOTIFICATION_EMAIL
+//    (default info@electricmotorsociety.com).
+//
+// The PDF is a static file the browser downloads after this returns success.
+// Nothing emails the PDF to the visitor.
+router.post('/magnet-free-tradeoff-sheet', async (req: Request, res: Response) => {
+  const name = String(req.body?.name || '').trim().slice(0, 200);
+  const email = String(req.body?.email || '').trim().slice(0, 200);
+  const company = String(req.body?.company || '').trim().slice(0, 200);
+  const role = String(req.body?.role || '').trim().slice(0, 200);
+
+  if (!name || !email || !company) {
+    return res.status(400).json({ error: 'Name, email, and company are required' });
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Please provide a valid email address' });
+  }
+
+  console.log('[FORM SUBMISSION] Magnet-free trade-off sheet');
+
+  logFormSubmission('magnet-free-tradeoff-sheet', { name, email, company, role });
+
+  const nameParts = name.split(' ');
+  const firstName = nameParts[0] || '';
+  const lastName = nameParts.slice(1).join(' ') || '';
+
+  await subscribeToMailchimp(email, firstName, lastName, ['magnet-free-tradeoff-sheet'], {
+    COMPANY: company,
+  });
+
+  await sendNotificationEmail(
+    `[EMS] Magnet-free trade-off sheet: ${name}`,
+    `Someone requested the Magnet-Free Motor Trade-Off Sheet.
+
+Name: ${name}
+Email: ${email}
+Company: ${company}
+Role: ${role || 'Not provided'}
+
+The PDF was offered in their browser. This list does not email the PDF to them.
+
+Submitted: ${new Date().toISOString()}
+
+---
+Electric Motor Society
+https://electricmotorsociety.com/magnet-free-tradeoff-sheet`
+  );
+
+  res.json({ success: true, message: 'Trade-off sheet signup received' });
+});
+
 function adminTokenMatches(provided: string, expected: string) {
   const left = Buffer.from(provided);
   const right = Buffer.from(expected);
