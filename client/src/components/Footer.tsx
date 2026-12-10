@@ -76,6 +76,11 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/magnet-free-tradeoff-sheet">
+                  <a className="hover:text-primary-foreground/80 transition-colors">{t('footer.tradeoffSheet')}</a>
+                </Link>
+              </li>
+              <li>
                 <a href="mailto:info@electricmotorsociety.com" className="hover:text-primary-foreground/80 transition-colors">
                   info@electricmotorsociety.com
                 </a>

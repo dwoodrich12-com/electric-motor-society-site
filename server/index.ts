@@ -67,6 +67,7 @@ async function startServer() {
       { loc: "/blog", priority: "0.9", changefreq: "weekly" },
       { loc: "/subscribe", priority: "0.6", changefreq: "monthly" },
       { loc: "/rare-earth-checklist", priority: "0.8", changefreq: "monthly" },
+      { loc: "/magnet-free-tradeoff-sheet", priority: "0.8", changefreq: "monthly" },
     ];
 
     // Fetch blog posts for dynamic URLs

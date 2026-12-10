@@ -14,6 +14,8 @@ import Blog from "./pages/Blog";
 import BlogPost from "./pages/BlogPost";
 import RareEarthChecklist from "./pages/RareEarthChecklist";
 import RareEarthChecklistPrint from "./pages/RareEarthChecklistPrint";
+import MagnetFreeTradeoffSheet from "./pages/MagnetFreeTradeoffSheet";
+import MagnetFreeTradeoffSheetDownload from "./pages/MagnetFreeTradeoffSheetDownload";
 import Subscribe from "./pages/Subscribe";
 
 // Initialize i18n
@@ -33,6 +35,8 @@ function Router() {
       <Route path="/subscribe" component={Subscribe} />
       <Route path="/rare-earth-checklist/print" component={RareEarthChecklistPrint} />
       <Route path="/rare-earth-checklist" component={RareEarthChecklist} />
+      <Route path="/magnet-free-tradeoff-sheet/download" component={MagnetFreeTradeoffSheetDownload} />
+      <Route path="/magnet-free-tradeoff-sheet" component={MagnetFreeTradeoffSheet} />
       <Route path="/404" component={NotFound} />
       {/* Final fallback route */}
       <Route component={NotFound} />
