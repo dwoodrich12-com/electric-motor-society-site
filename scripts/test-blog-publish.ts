@@ -297,7 +297,93 @@ setBlogClockForTests(() => new Date("2026-12-22T06:00:00.000Z"));
 const allLive = JSON.parse((await get("/api/blog/posts")).text) as {
   posts: { slug: string }[];
 };
-assert.equal(allLive.posts.length, 18);
+assert.equal(allLive.posts.length, 20);
+
+const added = [
+  {
+    slug: "drive-moving-onto-the-motor",
+    date: "2026-12-15",
+    links: [
+      "https://harnisch.com/puk/en/2026/12/10/keb-combidrive-dx-decentralised-frequency-inverter/",
+      "https://www.electronicsforyou.biz/industry-buzz/schneider-electric-and-delta-electronics-team-up-on-servo-drive-development/",
+      "https://electricmotorsociety.com/members",
+    ],
+  },
+  {
+    slug: "wound-rotor-motor-loses-its-brushes",
+    date: "2026-12-08",
+    links: [
+      "https://www.ornl.gov/news/brushless-magnet-free-electric-motor-could-reduce-reliance-on-rare-earth-materials/",
+      "https://www.electrive.com/2026/12/01/daimler-truck-and-def-open-e-motor-technology-for-licensing/",
+      "https://electricmotorsociety.com/magnet-free-tradeoff-sheet",
+      "https://electricmotorsociety.com/members",
+    ],
+  },
+] as const;
+
+for (const spec of added) {
+  const stored = store.posts.find(
+    (item: { slug: string }) => item.slug === spec.slug
+  );
+  assert.ok(stored, `missing ${spec.slug}`);
+  assert.equal(stored.date, spec.date);
+  const blob = `${stored.title}\n${stored.excerpt}\n${stored.content}`;
+  assert.equal(blob.includes("Draft blog post"), false);
+  assert.equal(blob.includes("approved_by_dan"), false);
+  assert.equal(blob.includes("SEO title"), false);
+  assert.equal(blob.includes("Meta description"), false);
+  assert.equal(blob.includes("Status: draft"), false);
+  for (const url of spec.links) {
+    assert.ok(stored.content.includes(url), `${spec.slug} missing ${url}`);
+  }
+
+  const opens = `${spec.date}T06:00:00.000Z`;
+  setBlogClockForTests(() => new Date(Date.parse(opens) - 1));
+  assert.equal(
+    (await get(`/api/blog/posts/${spec.slug}`)).status,
+    404,
+    `${spec.slug} hidden before its Chicago date`
+  );
+  assert.equal(
+    (await get("/sitemap.xml")).text.includes(`/blog/${spec.slug}`),
+    false
+  );
+
+  setBlogClockForTests(() => new Date(opens));
+  const apiLive = await get(`/api/blog/posts/${spec.slug}`);
+  assert.equal(apiLive.status, 200, spec.slug);
+  const live = JSON.parse(apiLive.text) as {
+    post: { title: string; excerpt: string; date: string };
+  };
+  assert.equal(live.post.title, stored.title);
+  assert.equal(live.post.excerpt, stored.excerpt);
+  assert.equal(live.post.date, spec.date);
+  const page = await get(`/blog/${spec.slug}`);
+  assert.equal(page.status, 200, spec.slug);
+  assert.equal(
+    page.text.includes(
+      `<title>${stored.title} | Electric Motor Society</title>`
+    ),
+    true
+  );
+  assert.equal(
+    page.text.includes(
+      `<meta name="description" content="${stored.excerpt}" />`
+    ),
+    true
+  );
+  const listed = JSON.parse((await get("/api/blog/posts")).text) as {
+    posts: { slug: string }[];
+  };
+  assert.equal(
+    listed.posts.some(post => post.slug === spec.slug),
+    true
+  );
+  assert.equal(
+    (await get("/sitemap.xml")).text.includes(`/blog/${spec.slug}`),
+    true
+  );
+}
 
 console.log(`blog publish gate ok (${base})`);
 process.exit(0);
