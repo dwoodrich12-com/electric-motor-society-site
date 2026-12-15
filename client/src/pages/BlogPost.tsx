@@ -233,6 +233,7 @@ export default function BlogPost() {
                   [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-foreground [&_h3]:mt-6 [&_h3]:mb-3
                   [&_p]:mb-4 [&_p]:leading-relaxed
                   [&_ul]:list-disc [&_ul]:ml-6 [&_ul]:mb-4 [&_ul]:space-y-2
+                  [&_ol]:list-decimal [&_ol]:ml-6 [&_ol]:mb-4 [&_ol]:space-y-2
                   [&_li]:text-foreground/80
                   [&_a]:text-primary [&_a]:underline [&_a]:hover:no-underline
                   [&_strong]:text-foreground [&_strong]:font-semibold
