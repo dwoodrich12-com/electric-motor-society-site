@@ -301,6 +301,17 @@ assert.equal(allLive.posts.length, 20);
 
 const added = [
   {
+    slug: "aluminum-hairpin-windings",
+    date: "2026-12-29",
+    links: [
+      "https://www.borgwarner.com/newsroom/press-releases/2026/10/29/borgwarner-to-supply-new-aluminum-wire-emotor-to-major-chinese-oem",
+      "https://midamericawirecable.com/blog/copper-vs-aluminum-conductors",
+      "https://www.frontiersin.org/journals/mechanical-engineering/articles/10.3389/fmech.2026.1951585/full",
+      "https://www.sciencedirect.com/science/article/pii/S0924013626001111",
+      "https://electricmotorsociety.com/members",
+    ],
+  },
+  {
     slug: "drive-moving-onto-the-motor",
     date: "2026-12-15",
     links: [
@@ -335,6 +346,13 @@ for (const spec of added) {
   assert.equal(blob.includes("Status: draft"), false);
   for (const url of spec.links) {
     assert.ok(stored.content.includes(url), `${spec.slug} missing ${url}`);
+  }
+  if (spec.slug === "aluminum-hairpin-windings") {
+    assert.match(
+      stored.content,
+      /Coming soon:<\/strong> a one-page PDF of the <strong>Aluminum vs\. Copper Winding Trade-Off Checklist<\/strong>/
+    );
+    assert.equal(stored.content.includes(".pdf"), false);
   }
 
   const opens = `${spec.date}T06:00:00.000Z`;
